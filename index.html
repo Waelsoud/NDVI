@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>بوابة حرق وإعداد شرائح ESP32 (الحساس + بوابة LoRa) - Nile Hub Green</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- مكتبة ESP Web Tools الرسمية لحرق ملفات .bin من المتصفح عبر USB -->
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    body { font-family: 'Cairo', sans-serif; background: #0b1120; color: #e2e8f0; }
+    .glass { background: rgba(30, 41, 59, 0.78); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.18); }
+    .log-box { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; direction: ltr; text-align: left; }
+    .mode-card { transition: all 0.2s ease; cursor: pointer; }
+    .mode-card:hover { transform: translateY(-2px); }
+    .mode-active-sensor {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: #10b981 !important;
+      box-shadow: 0 0 22px rgba(16, 185, 129, 0.2);
+    }
+    .mode-active-gateway {
+      background: rgba(14, 165, 233, 0.16);
+      border-color: #0ea5e9 !important;
+      box-shadow: 0 0 22px rgba(14, 165, 233, 0.2);
+    }
+    [dir="ltr"] #togglePassBtn {
+      left: auto;
+      right: 0.75rem;
+    }
+    [dir="ltr"] .mode-card {
+      text-align: left;
+    }
+    esp-web-install-button::part(button) {
+      width: 100%;
+      padding: 12px 20px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #0f172a;
+      font-family: 'Cairo', sans-serif;
+      font-weight: 800;
+      font-size: 14px;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(245, 158, 11, 0.32);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    esp-web-install-button::part(button):hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-6">
+
+  <div class="max-w-4xl mx-auto space-y-5">
+
+    <!-- الهيدر -->
+    <header class="glass rounded-2xl p-5 border-emerald-500/35 flex flex-wrap justify-between items-center gap-4">
+      <div>
+        <h1 class="text-xl md:text-2xl font-extrabold text-emerald-400" data-i18n="headerTitle">⚡ بوابة حرق وإعداد شرائح ESP32 عبر USB</h1>
+        <p class="text-xs text-slate-400 mt-1" data-i18n="headerSubtitle">
+          اختر نوع الشريحة لحرق البرنامج الموحّد (Firmware) وضبط الإعدادات مباشرة من Chrome أو Edge بدون Arduino IDE
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="serialSupportBadge" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 border border-slate-600 text-slate-300">
+          فحص المتصفح...
+        </span>
+        <button id="langToggleBtn" type="button" onclick="toggleLanguage()"
+          class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-emerald-400 font-extrabold text-xs tracking-wider transition"
+          title="Switch Language">
+          EN
+        </button>
+      </div>
+    </header>
+
+    <!-- اختيار نوع الشريحة (شريحة حساس مقابل بوابة LoRa Gateway) -->
+    <section class="glass rounded-2xl p-4 border-slate-700/80">
+      <div class="text-xs font-bold text-slate-300 mb-3" data-i18n="selectBoardPrompt">اختر نوع الشريحة الموصّلة حالياً بكابل USB:</div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button type="button" id="btnModeSensor" onclick="selectBoardMode('sensor')"
+          class="mode-card mode-active-sensor text-right p-4 rounded-xl border-2 border-slate-700">
+          <div class="flex items-center justify-between">
+            <span class="text-base font-extrabold text-emerald-400" data-i18n="modeSensorTitle">🌿 شريحة حساس (Sensor Node)</span>
+            <span id="badgeSensorActive" class="text-[10px] px-2 py-0.5 rounded-md bg-emerald-500 text-slate-950 font-extrabold" data-i18n="selectedBadge">مُحددة</span>
+          </div>
+          <p class="text-[11px] text-slate-300 mt-1.5 leading-5" data-i18n-html="modeSensorDesc">
+            AS7341 + MLX90614 + BME280 • تدعم Wi-Fi و LoRa (ACK) و BLE • تحتاج <b>Device_ID</b> الخاص بحسابك.
+          </p>
+        </button>
+
+        <button type="button" id="btnModeGateway" onclick="selectBoardMode('gateway')"
+          class="mode-card text-right p-4 rounded-xl border-2 border-slate-700 bg-slate-900/60">
+          <div class="flex items-center justify-between">
+            <span class="text-base font-extrabold text-sky-400" data-i18n="modeGatewayTitle">📡 بوابة تجميع LoRa (Gateway)</span>
+            <span id="badgeGatewayActive" class="hidden text-[10px] px-2 py-0.5 rounded-md bg-sky-500 text-slate-950 font-extrabold" data-i18n="selectedBadge">مُحددة</span>
+          </div>
+          <p class="text-[11px] text-slate-300 mt-1.5 leading-5" data-i18n-html="modeGatewayDesc">
+            تستقبل قراءات جميع شرائح LoRa وترفعها للسحابة عبر <b>Wi-Fi فقط</b> (بدون بلوتوث وبدون Device_ID).
+          </p>
+        </button>
+      </div>
+    </section>
+
+    <!-- بطاقة تعريف المستخدم والشريحة (تتكيف حسب الوضع المختار) -->
+    <section id="chipBanner" class="glass rounded-2xl p-4 border-amber-500/40 flex flex-wrap justify-between items-center gap-3">
+      <div id="sensorBannerContent" class="space-y-1">
+        <div class="text-xs text-slate-400"><span data-i18n="linkedAccountLabel">الحساب / المزرعة المرتبطة:</span> <b id="userNameDisplay" class="text-white">مستخدم مباشر</b></div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs text-slate-300" data-i18n="assignedChipLabel">معرّف الشريحة المخصص لك (Device_ID):</span>
+          <span id="chipIdBadge" dir="ltr" class="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-extrabold text-sm tracking-wider">
+            لم يُحدد في الرابط
+          </span>
+          <button id="copyChipBadgeBtn" type="button" onclick="copyChipIdBadge()"
+            class="hidden px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-bold transition" data-i18n="copyBtn">
+            📋 نسخ
+          </button>
+        </div>
+      </div>
+
+      <div id="gatewayBannerContent" class="hidden space-y-1">
+        <div class="text-xs font-extrabold text-sky-400" data-i18n="gwBannerTitle">📡 وضع بوابة تجميع LoRa (Multi-User Gateway — 433MHz / SyncWord 0xF3)</div>
+        <div class="text-xs text-slate-300" data-i18n-html="gwBannerDesc">
+          البوابة تخدم جميع الشرائح تلقائياً وتوجّه كل قراءة لورقة صاحبها حسب الـ <b>Device_ID</b> القادم من الحساس — تحتاج فقط شبكة <b>Wi-Fi</b>.
+        </div>
+      </div>
+
+      <div class="text-[11px] text-amber-300 font-semibold" data-i18n="usbTip">
+        💡 وصّل شريحة ESP32 بالكمبيوتر بكابل USB يدعم نقل البيانات
+      </div>
+    </section>
+
+    <!-- الخطوة 1: حرق الفيرموير الموحّد (ESP Web Tools) -->
+    <section class="glass rounded-2xl p-5 border-amber-500/30 space-y-4">
+      <div>
+        <h2 id="flashStepTitle" class="text-base font-extrabold text-amber-400">الخطوة 1: حرق برنامج شريحة الحساس (Sensor Node) لأول مرة فقط</h2>
+        <p id="flashStepDesc" class="text-xs text-slate-400 mt-0.5">
+          إذا كانت الشريحة جديدة أو فارغة، اضغط الزر أدناه واختر منفذ الـ USB (COM) لحرق نظام الاستشعار الطيفي عليها بدون Arduino IDE.
+          <span class="text-slate-300 font-semibold">(إذا كانت الشريحة محروقة مسبقاً انتقل مباشرة للخطوة 2)</span>
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+        <div class="md:col-span-5">
+          <esp-web-install-button id="espFlashButton" manifest="./manifest.json">
+            <button slot="activate" id="flashActivateBtn"
+              class="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition shadow-lg">
+              🔥 حرق شريحة الحساس (NDVI.ino.bin)
+            </button>
+            <span slot="unsupported" class="text-xs text-rose-400 font-bold" data-i18n="unsupportedMsg">
+              ⚠️ المتصفح لا يدعم Web Serial — افتح الصفحة من Google Chrome أو Microsoft Edge على الكمبيوتر.
+            </span>
+            <span slot="not-allowed" class="text-xs text-rose-400 font-bold" data-i18n="notAllowedMsg">
+              ⚠️ يجب فتح الصفحة عبر رابط HTTPS آمن (مثل GitHub Pages).
+            </span>
+          </esp-web-install-button>
+          <div id="activeManifestHint" dir="ltr" class="text-[10px] text-slate-400 text-center mt-1.5">
+            Manifest: ./manifest.json → NDVI.ino.bin
+          </div>
+          <div id="manifestCheckStatus" class="text-[11px] font-bold text-center mt-1 text-slate-400">
+            ⏳ جاري التحقق من ملفات الحرق على GitHub...
+          </div>
+        </div>
+        <div class="md:col-span-7 text-xs text-slate-300 bg-slate-900/75 border border-slate-700/80 rounded-xl p-3 leading-6" data-i18n-html="flashNotes">
+          <b>ملاحظة مهمة أثناء الحرق:</b>
+          <br>1) إذا توقف الاتصال عند «Connecting...»، اضغط مع الاستمرار على زر <b>BOOT</b> في شريحة ESP32 لمدة ثانيتين ثم ارفعه.
+          <br>2) بعد انتهاء الحرق 100%، أغلق نافذة الحرق ثم أكمل <b>الخطوة 2</b> بالأسفل لحفظ الإعدادات في ذاكرة NVS.
+        </div>
+      </div>
+    </section>
+
+    <!-- الخطوة 2: حقن الإعدادات في ذاكرة NVS عبر Web Serial -->
+    <section class="glass rounded-2xl p-5 border-emerald-500/35 space-y-4">
+      <div class="flex flex-wrap justify-between items-center gap-2">
+        <div>
+          <h2 id="provStepTitle" class="text-base font-extrabold text-emerald-400">الخطوة 2: ربط شريحة الحساس بحسابك (حقن Device_ID + الواي فاي في NVS)</h2>
+          <p id="provStepDesc" class="text-xs text-slate-400 mt-0.5">
+            اتصل بالشريحة عبر منفذ USB ثم اضغط «حفظ وإرسال للشريحة» لتبدأ فوراً بإرسال القراءات إلى شاشتك الخاصة
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="connectSerialBtn" onclick="connectSerialPort()"
+            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold transition shadow">
+            🔌 اتصال USB بالشريحة
+          </button>
+          <button id="disconnectSerialBtn" onclick="disconnectSerialPort()"
+            class="hidden px-3 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 text-xs font-bold transition" data-i18n="disconnectBtn">
+            فصل USB
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <!-- حقل Device_ID (يظهر في وضع شريحة الحساس فقط) -->
+        <div id="deviceIdFieldWrap" class="md:col-span-4">
+          <div class="flex justify-between items-center mb-1">
+            <label class="text-xs text-slate-400" data-i18n="deviceIdLabel">معرّف الشريحة (Device_ID)</label>
+            <button id="unlockChipBtn" type="button" onclick="toggleChipIdLock()" class="hidden text-[11px] text-amber-400 hover:underline font-bold">
+              تعديل يدوي
+            </button>
+          </div>
+          <input id="deviceIdInput" type="text" placeholder="CHIP_XXXXXX" dir="ltr"
+            class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-emerald-500/40 text-emerald-300 text-sm font-extrabold uppercase focus:border-emerald-400 focus:outline-none">
+        </div>
+
+        <div id="ssidFieldWrap" class="md:col-span-4">
+          <label class="block text-xs text-slate-400 mb-1" data-i18n="ssidLabel">اسم شبكة الواي فاي (SSID - 2.4GHz)</label>
+          <input id="wifiSsidInput" type="text" placeholder="أدخل اسم شبكة الواي فاي" data-i18n-ph="ssidPlaceholder"
+            class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:border-emerald-500 focus:outline-none">
+        </div>
+
+        <div id="passFieldWrap" class="md:col-span-4">
+          <label class="block text-xs text-slate-400 mb-1" data-i18n="passLabel">كلمة مرور الواي فاي (Password)</label>
+          <div class="relative">
+            <input id="wifiPassInput" type="password" placeholder="••••••••"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:border-emerald-500 focus:outline-none">
+            <button type="button" onclick="toggleWifiPass()" id="togglePassBtn"
+              class="absolute left-3 top-2.5 text-xs text-slate-400 hover:text-emerald-400">إظهار</button>
+          </div>
+        </div>
+
+        <!-- خيار البلوتوث (يظهر في وضع شريحة الحساس فقط) -->
+        <div id="bleToggleWrap" class="md:col-span-5 bg-slate-900/80 border border-slate-700 rounded-xl p-2.5 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold text-white" data-i18n="bleTitle">وضع البلوتوث فقط (BLE Only)</div>
+            <div class="text-[10px] text-amber-400" data-i18n="bleDesc">اتركه مغلقاً للعمل السحابي (Wi-Fi / LoRa)</div>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input id="bleModeToggle" type="checkbox" class="sr-only peer">
+            <div class="w-10 h-5 bg-slate-600 rounded-full peer peer-checked:bg-sky-500 after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:-translate-x-full"></div>
+          </label>
+        </div>
+
+        <div id="submitBtnsWrap" class="md:col-span-7 flex flex-wrap gap-2">
+          <button onclick="sendProvisioningConfig()" id="sendConfigBtn"
+            class="flex-1 py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-sm transition shadow-lg">
+            🚀 حفظ وإرسال الإعدادات للشريحة
+          </button>
+          <button id="sendOnlyIdBtn" onclick="sendOnlyDeviceId()"
+            class="py-2.5 px-3 rounded-xl bg-teal-600/20 hover:bg-teal-600 text-teal-300 hover:text-white border border-teal-500/40 font-bold text-xs transition" data-i18n="sendOnlyIdBtn">
+            🔖 إرسال Device_ID فقط
+          </button>
+        </div>
+      </div>
+
+      <div id="actionStatusMsg" class="hidden text-xs font-bold p-2.5 rounded-xl text-center"></div>
+
+      <!-- أزرار أوامر سريعة لوضع شريحة الحساس -->
+      <div id="sensorQuickCmds" class="pt-3 border-t border-slate-700/60 flex flex-wrap items-center gap-2">
+        <span class="text-xs text-slate-400 font-bold ml-1" data-i18n="sensorCmdsLabel">أوامر الحساس السريعة:</span>
+        <button onclick="sendRawCommand('STATUS')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-bold" data-i18n="cmdStatus">📊 حالة الشريحة (STATUS)</button>
+        <button onclick="sendRawCommand('GET_ID')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-600 text-xs font-bold" data-i18n="cmdGetId">🔌 قراءة المعرّف (GET_ID)</button>
+        <button onclick="sendRawCommand('CALIBRATE')" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/40 text-xs font-bold" data-i18n="cmdCalib">⚪ معايرة بيضاء (CALIBRATE)</button>
+        <button onclick="sendRawCommand('CLEAR_WIFI')" class="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 text-xs font-bold" data-i18n="cmdClearWifi">🧹 مسح الواي فاي</button>
+        <button onclick="sendRawCommand('REBOOT')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-600 text-xs font-bold" data-i18n="cmdReboot">🔄 إعادة تشغيل</button>
+      </div>
+
+      <!-- أزرار أوامر سريعة لوضع بوابة LoRa Gateway -->
+      <div id="gatewayQuickCmds" class="hidden pt-3 border-t border-slate-700/60 flex flex-wrap items-center gap-2">
+        <span class="text-xs text-slate-400 font-bold ml-1" data-i18n="gwCmdsLabel">أوامر بوابة LoRa:</span>
+        <button onclick="sendRawCommand('STATUS')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-bold" data-i18n="cmdGwStatus">📊 حالة البوابة والشرائح (STATUS)</button>
+        <button onclick="sendGatewayCalibTest()" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/40 text-xs font-bold" data-i18n="cmdGwCalib">⚪ بث معايرة عبر LoRa لشريحة</button>
+        <button onclick="sendRawCommand('CLEAR_WIFI')" class="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 text-xs font-bold" data-i18n="cmdGwClearWifi">🧹 مسح واي فاي البوابة</button>
+        <button onclick="sendRawCommand('REBOOT')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-600 text-xs font-bold" data-i18n="cmdGwReboot">🔄 إعادة تشغيل البوابة</button>
+      </div>
+    </section>
+
+    <!-- شاشة مراقبة السيريال المباشرة (Serial Monitor) -->
+    <section class="glass rounded-2xl p-5 border-slate-700/70">
+      <div class="flex justify-between items-center mb-2">
+        <h3 class="text-sm font-extrabold text-slate-200" data-i18n="serialMonitorTitle">🖥️ مراقب الشريحة المباشر (Serial Monitor — 115200 baud)</h3>
+        <button onclick="clearSerialLog()" class="text-xs text-slate-400 hover:text-white font-bold" data-i18n="clearLogBtn">مسح السجل</button>
+      </div>
+      <pre id="serialLogBox" class="log-box h-60 overflow-y-auto p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-emerald-300 text-xs leading-6">Waiting for USB Serial connection...</pre>
+    </section>
+
+  </div>
+
+  <script>
+    let currentLang = localStorage.getItem('ndvi_portal_lang') || 'ar';
+    let boardMode = 'sensor'; // 'sensor' | 'gateway'
+    let serialPort = null;
+    let serialReader = null;
+    let serialWriter = null;
+    let readLoopActive = false;
+    let urlUserParam = '';
+    let urlDevIdParam = '';
+
+    const textEncoder = new TextEncoder();
+    const textDecoder = new TextDecoder();
+
+    // ================= قاموس الترجمة الكامل (AR / EN) =================
+    const I18N = {
+      ar: {
+        pageTitle: 'بوابة حرق وإعداد شرائح ESP32 (الحساس + بوابة LoRa) - Nile Hub Green',
+        headerTitle: '⚡ بوابة حرق وإعداد شرائح ESP32 عبر USB',
+        headerSubtitle: 'اختر نوع الشريحة لحرق البرنامج الموحّد (Firmware) وضبط الإعدادات مباشرة من Chrome أو Edge بدون Arduino IDE',
+        serialReady: '✅ Web Serial جاهز',
+        serialUnsupportedBadge: '⚠️ افتح من Chrome أو Edge',
+        selectBoardPrompt: 'اختر نوع الشريحة الموصّلة حالياً بكابل USB:',
+        modeSensorTitle: '🌿 شريحة حساس (Sensor Node)',
+        modeGatewayTitle: '📡 بوابة تجميع LoRa (Gateway)',
+        selectedBadge: 'مُحددة',
+        modeSensorDesc: 'AS7341 + MLX90614 + BME280 • تدعم Wi-Fi و LoRa (ACK) و BLE • تحتاج <b>Device_ID</b> الخاص بحسابك.',
+        modeGatewayDesc: 'تستقبل قراءات جميع شرائح LoRa وترفعها للسحابة عبر <b>Wi-Fi فقط</b> (بدون بلوتوث وبدون Device_ID).',
+        linkedAccountLabel: 'الحساب / المزرعة المرتبطة:',
+        defaultUser: 'مستخدم مباشر',
+        assignedChipLabel: 'معرّف الشريحة المخصص لك (Device_ID):',
+        notSpecifiedInUrl: 'لم يُحدد في الرابط',
+        copyBtn: '📋 نسخ',
+        copiedBtn: '✓ تم النسخ',
+        gwBannerTitle: '📡 وضع بوابة تجميع LoRa (Multi-User Gateway — 433MHz / SyncWord 0xF3)',
+        gwBannerDesc: 'البوابة تخدم جميع الشرائح تلقائياً وتوجّه كل قراءة لورقة صاحبها حسب الـ <b>Device_ID</b> القادم من الحساس — تحتاج فقط شبكة <b>Wi-Fi</b>.',
+        usbTip: '💡 وصّل شريحة ESP32 بالكمبيوتر بكابل USB يدعم نقل البيانات',
+        unsupportedMsg: '⚠️ المتصفح لا يدعم Web Serial — افتح الصفحة من Google Chrome أو Microsoft Edge على الكمبيوتر.',
+        notAllowedMsg: '⚠️ يجب فتح الصفحة عبر رابط HTTPS آمن (مثل GitHub Pages).',
+        flashNotes: '<b>ملاحظة مهمة أثناء الحرق:</b><br>1) إذا توقف الاتصال عند «Connecting...»، اضغط مع الاستمرار على زر <b>BOOT</b> في شريحة ESP32 لمدة ثانيتين ثم ارفعه.<br>2) بعد انتهاء الحرق 100%، أغلق نافذة الحرق ثم أكمل <b>الخطوة 2</b> بالأسفل لحفظ الإعدادات في ذاكرة NVS.',
+        flashStepTitleSensor: 'الخطوة 1: حرق برنامج شريحة الحساس (Sensor Node) لأول مرة فقط',
+        flashStepDescSensor: 'إذا كانت الشريحة جديدة أو فارغة، اضغط الزر أدناه واختر منفذ الـ USB (COM) لحرق نظام الاستشعار الطيفي عليها بدون Arduino IDE. <span class="text-slate-300 font-semibold">(إذا كانت الشريحة محروقة مسبقاً انتقل مباشرة للخطوة 2)</span>',
+        flashBtnSensor: '🔥 حرق شريحة الحساس (NDVI.ino.bin)',
+        flashStepTitleGw: 'الخطوة 1: حرق برنامج بوابة تجميع LoRa (Gateway - Wi-Fi فقط)',
+        flashStepDescGw: 'اختر منفذ الـ USB لشريحة الـ Gateway لحرق برنامج تجميع حزم LoRa (مع تأكيد ACK ونقل المعايرة) بدون بلوتوث. <span class="text-slate-300 font-semibold">(إذا كانت محروقة مسبقاً انتقل للخطوة 2)</span>',
+        flashBtnGw: '📡 حرق بوابة LoRa (NDVigateway.ino.bin)',
+        provStepTitleSensor: 'الخطوة 2: ربط شريحة الحساس بحسابك (حقن Device_ID + الواي فاي في NVS)',
+        provStepDescSensor: 'اتصل بالشريحة عبر منفذ USB ثم اضغط «حفظ وإرسال للشريحة» لتبدأ فوراً بإرسال القراءات إلى شاشتك الخاصة',
+        sendBtnSensor: '🚀 حفظ وإرسال الإعدادات للشريحة',
+        provStepTitleGw: 'الخطوة 2: إعداد شبكة الواي فاي لبوابة LoRa Gateway (حفظ في NVS)',
+        provStepDescGw: 'اتصل بشريحة الـ Gateway عبر USB ثم أرسل اسم شبكة الواي فاي وكلمة مرورها لتبدأ برفع قراءات الشرائح للسحابة',
+        sendBtnGw: '🚀 حفظ وإرسال واي فاي البوابة (Gateway)',
+        connectBtn: '🔌 اتصال USB بالشريحة',
+        connectedBtn: '✅ متصل بالشريحة (USB)',
+        disconnectBtn: 'فصل USB',
+        deviceIdLabel: 'معرّف الشريحة (Device_ID)',
+        manualEdit: 'تعديل يدوي',
+        lockId: 'قفل المعرّف',
+        ssidLabel: 'اسم شبكة الواي فاي (SSID - 2.4GHz)',
+        ssidPlaceholder: 'أدخل اسم شبكة الواي فاي',
+        passLabel: 'كلمة مرور الواي فاي (Password)',
+        showPass: 'إظهار',
+        hidePass: 'إخفاء',
+        bleTitle: 'وضع البلوتوث فقط (BLE Only)',
+        bleDesc: 'اتركه مغلقاً للعمل السحابي (Wi-Fi / LoRa)',
+        sendOnlyIdBtn: '🔖 إرسال Device_ID فقط',
+        sensorCmdsLabel: 'أوامر الحساس السريعة:',
+        cmdStatus: '📊 حالة الشريحة (STATUS)',
+        cmdGetId: '🔌 قراءة المعرّف (GET_ID)',
+        cmdCalib: '⚪ معايرة بيضاء (CALIBRATE)',
+        cmdClearWifi: '🧹 مسح الواي فاي',
+        cmdReboot: '🔄 إعادة تشغيل',
+        gwCmdsLabel: 'أوامر بوابة LoRa:',
+        cmdGwStatus: '📊 حالة البوابة والشرائح (STATUS)',
+        cmdGwCalib: '⚪ بث معايرة عبر LoRa لشريحة',
+        cmdGwClearWifi: '🧹 مسح واي فاي البوابة',
+        cmdGwReboot: '🔄 إعادة تشغيل البوابة',
+        serialMonitorTitle: '🖥️ مراقب الشريحة المباشر (Serial Monitor — 115200 baud)',
+        clearLogBtn: 'مسح السجل',
+        checkingManifest: '⏳ جاري التحقق من المانيفست وملفات .bin على GitHub...',
+        manifestNotFound: (p, st) => `⚠️ تعذر العثور على ${p} (HTTP ${st})`,
+        manifestEmpty: '⚠️ ملف المانيفست لا يحتوي على أجزاء .bin',
+        manifestReady: (n) => `✅ جاهز للحرق: تم التحقق من جميع الملفات (${n} أجزاء .bin)`,
+        manifestMissing: (list) => `❌ ملفات ناقصة على GitHub: ${list}`,
+        manifestCheckFallback: 'ℹ️ تعذر الفحص المسبق (جرّب الضغط على زر الحرق مباشرة)',
+        alreadyConnected: '✅ المنفذ متصل بالفعل بشريحة ESP32.',
+        connectedOk: '✅ تم الاتصال بشريحة ESP32 بنجاح! يمكنك الآن إرسال الإعدادات.',
+        usbOpenErr: (m) => '❌ تعذر فتح منفذ USB: ' + m,
+        sendErr: (m) => '❌ خطأ في الإرسال: ' + m,
+        gwCalibPrompt: 'أدخل معرّف الشريحة (Device_ID) المطلوب بث أمر المعايرة البيضاء لها عبر LoRa:',
+        gwCalibSent: (c) => `⚪ تم إرسال أمر بث المعايرة عبر LoRa للشريحة (${c}) من خلال البوابة.`,
+        enterDevIdFirst: '⚠️ يرجى إدخال معرّف الشريحة (Device_ID) أولاً.',
+        onlyIdSent: (c) => `✅ تم إرسال معرّف الشريحة (${c}) بنجاح — ستُعيد الشريحة التشغيل تلقائياً.`,
+        onlyIdErr: (m) => '❌ تعذر إرسال المعرّف: ' + m,
+        enterGwSsid: '⚠️ يرجى إدخال اسم شبكة الواي فاي (SSID) الخاصة ببوابة LoRa Gateway.',
+        gwWifiSent: '✅ تم إرسال إعدادات الواي فاي لبوابة LoRa Gateway بنجاح! ستعيد البوابة التشغيل وتتصل تلقائياً.',
+        gwWifiErr: (m) => '❌ خطأ أثناء إرسال إعدادات البوابة: ' + m,
+        enterSsidOrBle: '⚠️ يرجى إدخال اسم شبكة الواي فاي (SSID) أو تفعيل وضع البلوتوث فقط.',
+        sensorCfgSent: (c) => `✅ تم إرسال معرّف الشريحة (${c}) وإعدادات الواي فاي بنجاح! ستومض الشريحة 3 مرات وتبدأ الإرسال إلى شاشتك.`,
+        sensorCfgErr: (m) => '❌ خطأ أثناء إرسال الإعدادات: ' + m
+      },
+      en: {
+        pageTitle: 'ESP32 Flash & Setup Portal (Sensor + LoRa Gateway) - Nile Hub Green',
+        headerTitle: '⚡ ESP32 USB Flash & Setup Portal',
+        headerSubtitle: 'Select your board type to flash unified firmware & configure NVS directly from Chrome or Edge without Arduino IDE',
+        serialReady: '✅ Web Serial Ready',
+        serialUnsupportedBadge: '⚠️ Open in Chrome or Edge',
+        selectBoardPrompt: 'Select the ESP32 board currently connected via USB:',
+        modeSensorTitle: '🌿 Sensor Node (ESP32)',
+        modeGatewayTitle: '📡 LoRa Gateway (ESP32)',
+        selectedBadge: 'Selected',
+        modeSensorDesc: 'AS7341 + MLX90614 + BME280 • Supports Wi-Fi, LoRa (ACK) & BLE • Requires your account <b>Device_ID</b>.',
+        modeGatewayDesc: 'Receives all LoRa sensor packets and uploads them to the cloud via <b>Wi-Fi only</b> (no BLE, no Device_ID).',
+        linkedAccountLabel: 'Linked Farm / Account:',
+        defaultUser: 'Direct User',
+        assignedChipLabel: 'Your Assigned Chip ID (Device_ID):',
+        notSpecifiedInUrl: 'Not specified in URL',
+        copyBtn: '📋 Copy',
+        copiedBtn: '✓ Copied',
+        gwBannerTitle: '📡 LoRa Multi-User Gateway Mode (433MHz / SyncWord 0xF3)',
+        gwBannerDesc: 'The Gateway serves all sensor nodes automatically and routes each reading to its owner sheet by <b>Device_ID</b> — requires <b>Wi-Fi</b> only.',
+        usbTip: '💡 Connect your ESP32 to PC using a USB data cable',
+        unsupportedMsg: '⚠️ Web Serial is not supported — open this page in Google Chrome or Microsoft Edge on desktop.',
+        notAllowedMsg: '⚠️ This page must be opened over HTTPS (e.g., GitHub Pages).',
+        flashNotes: '<b>Important Flashing Notes:</b><br>1) If stuck on "Connecting...", hold the <b>BOOT</b> button on the ESP32 for 2 seconds then release.<br>2) After flashing reaches 100%, close the dialog and complete <b>Step 2</b> below to save settings to NVS.',
+        flashStepTitleSensor: 'Step 1: Flash Sensor Node Firmware (First Time Only)',
+        flashStepDescSensor: 'If the board is new or blank, click below and choose its USB COM port to flash the spectral sensing firmware without Arduino IDE. <span class="text-slate-300 font-semibold">(If already flashed, skip to Step 2)</span>',
+        flashBtnSensor: '🔥 Flash Sensor Node (NDVI.ino.bin)',
+        flashStepTitleGw: 'Step 1: Flash LoRa Gateway Firmware (Wi-Fi Only)',
+        flashStepDescGw: 'Select the Gateway USB COM port to flash the LoRa packet relay firmware (with ACK & calibration forwarding) without BLE. <span class="text-slate-300 font-semibold">(If already flashed, skip to Step 2)</span>',
+        flashBtnGw: '📡 Flash LoRa Gateway (NDVigateway.ino.bin)',
+        provStepTitleSensor: 'Step 2: Link Sensor Node to Your Account (Inject Device_ID + Wi-Fi to NVS)',
+        provStepDescSensor: 'Connect via USB then click "Save & Send Config" so the board starts sending readings to your dashboard immediately',
+        sendBtnSensor: '🚀 Save & Send Config to Board',
+        provStepTitleGw: 'Step 2: Configure LoRa Gateway Wi-Fi (Save to NVS)',
+        provStepDescGw: 'Connect to the Gateway via USB then send your Wi-Fi SSID & Password to start uploading sensor packets to the cloud',
+        sendBtnGw: '🚀 Save & Send Gateway Wi-Fi',
+        connectBtn: '🔌 Connect USB to Board',
+        connectedBtn: '✅ Connected (USB)',
+        disconnectBtn: 'Disconnect USB',
+        deviceIdLabel: 'Chip ID (Device_ID)',
+        manualEdit: 'Manual Edit',
+        lockId: 'Lock ID',
+        ssidLabel: 'Wi-Fi Network Name (SSID - 2.4GHz)',
+        ssidPlaceholder: 'Enter Wi-Fi SSID',
+        passLabel: 'Wi-Fi Password',
+        showPass: 'Show',
+        hidePass: 'Hide',
+        bleTitle: 'Bluetooth Only Mode (BLE Only)',
+        bleDesc: 'Keep OFF for cloud operation (Wi-Fi / LoRa)',
+        sendOnlyIdBtn: '🔖 Send Device_ID Only',
+        sensorCmdsLabel: 'Sensor Quick Commands:',
+        cmdStatus: '📊 Board Status (STATUS)',
+        cmdGetId: '🔌 Read Chip ID (GET_ID)',
+        cmdCalib: '⚪ White Calibration (CALIBRATE)',
+        cmdClearWifi: '🧹 Clear Wi-Fi',
+        cmdReboot: '🔄 Reboot',
+        gwCmdsLabel: 'LoRa Gateway Commands:',
+        cmdGwStatus: '📊 Gateway & Nodes Status (STATUS)',
+        cmdGwCalib: '⚪ Broadcast LoRa Calibration',
+        cmdGwClearWifi: '🧹 Clear Gateway Wi-Fi',
+        cmdGwReboot: '🔄 Reboot Gateway',
+        serialMonitorTitle: '🖥️ Live Serial Monitor (115200 baud)',
+        clearLogBtn: 'Clear Log',
+        checkingManifest: '⏳ Verifying manifest & .bin files on GitHub...',
+        manifestNotFound: (p, st) => `⚠️ Could not find ${p} (HTTP ${st})`,
+        manifestEmpty: '⚠️ Manifest contains no .bin parts',
+        manifestReady: (n) => `✅ Ready to flash: verified all ${n} .bin part(s)`,
+        manifestMissing: (list) => `❌ Missing files on GitHub: ${list}`,
+        manifestCheckFallback: 'ℹ️ Pre-check skipped (click Flash button directly)',
+        alreadyConnected: '✅ Already connected to ESP32 via USB.',
+        connectedOk: '✅ Connected to ESP32! You can now send configuration.',
+        usbOpenErr: (m) => '❌ Failed to open USB port: ' + m,
+        sendErr: (m) => '❌ Send error: ' + m,
+        gwCalibPrompt: 'Enter target Chip ID (Device_ID) to broadcast white calibration via LoRa:',
+        gwCalibSent: (c) => `⚪ Broadcasted LoRa calibration command for (${c}) via Gateway.`,
+        enterDevIdFirst: '⚠️ Please enter Chip ID (Device_ID) first.',
+        onlyIdSent: (c) => `✅ Sent Device_ID (${c}) successfully — board will reboot automatically.`,
+        onlyIdErr: (m) => '❌ Failed to send Device_ID: ' + m,
+        enterGwSsid: '⚠️ Please enter Wi-Fi SSID for the LoRa Gateway.',
+        gwWifiSent: '✅ Gateway Wi-Fi settings sent! Gateway will reboot and connect automatically.',
+        gwWifiErr: (m) => '❌ Failed to send Gateway config: ' + m,
+        enterSsidOrBle: '⚠️ Please enter Wi-Fi SSID or enable Bluetooth-Only mode.',
+        sensorCfgSent: (c) => `✅ Sent Device_ID (${c}) & Wi-Fi config! Board will blink 3 times and start uploading.`,
+        sensorCfgErr: (m) => '❌ Failed to send configuration: ' + m
+      }
+    };
+
+    function t(key) {
+      const dict = I18N[currentLang] || I18N.ar;
+      return dict[key] !== undefined ? dict[key] : (I18N.ar[key] || key);
+    }
+
+    function applyLanguage() {
+      const isEn = (currentLang === 'en');
+      document.documentElement.lang = isEn ? 'en' : 'ar';
+      document.documentElement.dir  = isEn ? 'ltr' : 'rtl';
+      document.title = t('pageTitle');
+
+      const langBtn = document.getElementById('langToggleBtn');
+      if (langBtn) {
+        langBtn.textContent = isEn ? 'AR' : 'EN';
+        langBtn.title = isEn ? 'التحويل للعربية' : 'Switch to English';
+      }
+
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        el.textContent = t(el.getAttribute('data-i18n'));
+      });
+      document.querySelectorAll('[data-i18n-html]').forEach(el => {
+        el.innerHTML = t(el.getAttribute('data-i18n-html'));
+      });
+      document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+        el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph')));
+      });
+
+      // تحديث شارة دعم المتصفح
+      const badge = document.getElementById('serialSupportBadge');
+      if (badge) {
+        if ('serial' in navigator) {
+          badge.innerText = t('serialReady');
+          badge.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-400';
+        } else {
+          badge.innerText = t('serialUnsupportedBadge');
+          badge.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-500/15 border border-rose-500/40 text-rose-400';
+        }
+      }
+
+      // تحديث اسم المستخدم والـ Device_ID الافتراضي إذا لم يُمرر في الرابط
+      if (!urlUserParam) {
+        document.getElementById('userNameDisplay').innerText = t('defaultUser');
+      }
+      if (!urlDevIdParam) {
+        document.getElementById('chipIdBadge').innerText = t('notSpecifiedInUrl');
+      }
+
+      // تحديث زر إظهار/إخفاء كلمة المرور وزر القفل وزر اتصال USB
+      const passEl = document.getElementById('wifiPassInput');
+      const togglePassEl = document.getElementById('togglePassBtn');
+      if (passEl && togglePassEl) {
+        togglePassEl.innerText = (passEl.type === 'text') ? t('hidePass') : t('showPass');
+      }
+
+      const devInput = document.getElementById('deviceIdInput');
+      const unlockBtn = document.getElementById('unlockChipBtn');
+      if (devInput && unlockBtn) {
+        unlockBtn.innerText = devInput.readOnly ? t('manualEdit') : t('lockId');
+      }
+
+      const connBtn = document.getElementById('connectSerialBtn');
+      if (connBtn) {
+        connBtn.innerText = serialPort ? t('connectedBtn') : t('connectBtn');
+      }
+
+      // تحديث النصوص الديناميكية للوضع الحالي (حساس / بوابة)
+      updateModeTextsOnly();
+    }
+
+    function toggleLanguage() {
+      currentLang = (currentLang === 'en') ? 'ar' : 'en';
+      localStorage.setItem('ndvi_portal_lang', currentLang);
+      applyLanguage();
+      verifyManifestAssets(BOARD_FIRMWARE[boardMode].manifest);
+    }
+
+    function appendLog(line, isSystem) {
+      const box = document.getElementById('serialLogBox');
+      if (!box) return;
+      const prefix = isSystem ? `[PORTAL] ` : ``;
+      box.textContent += (box.textContent ? "\n" : "") + prefix + line;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearSerialLog() {
+      document.getElementById('serialLogBox').textContent = '';
+    }
+
+    function showStatus(msg, ok) {
+      const el = document.getElementById('actionStatusMsg');
+      el.innerText = msg;
+      el.className = ok
+        ? "text-xs font-bold p-2.5 rounded-xl text-center bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
+        : "text-xs font-bold p-2.5 rounded-xl text-center bg-rose-500/15 border border-rose-500/40 text-rose-300";
+      el.classList.remove('hidden');
+    }
+
+    function toggleWifiPass() {
+      const el = document.getElementById('wifiPassInput');
+      const btn = document.getElementById('togglePassBtn');
+      const show = el.type === 'password';
+      el.type = show ? 'text' : 'password';
+      btn.innerText = show ? t('hidePass') : t('showPass');
+    }
+
+    function toggleChipIdLock() {
+      const input = document.getElementById('deviceIdInput');
+      const btn = document.getElementById('unlockChipBtn');
+      input.readOnly = !input.readOnly;
+      input.classList.toggle('opacity-75', input.readOnly);
+      btn.innerText = input.readOnly ? t('manualEdit') : t('lockId');
+    }
+
+    // خريطة ملفات الفيرموير والمانيفست على مستودع GitHub (Root)
+    const BOARD_FIRMWARE = {
+      sensor: {
+        manifest: './manifest.json',
+        appBin: 'NDVI.ino.bin',
+        label: 'SENSOR NODE'
+      },
+      gateway: {
+        manifest: './manifest_gateway.json',
+        appBin: 'NDVigateway.ino.bin',
+        label: 'LoRa GATEWAY (Wi-Fi Only)'
+      }
+    };
+
+    let manifestCheckSeq = 0;
+
+    async function verifyManifestAssets(manifestPath) {
+      const statusEl = document.getElementById('manifestCheckStatus');
+      if (!statusEl) return;
+      const reqId = ++manifestCheckSeq;
+
+      statusEl.innerText = t('checkingManifest');
+      statusEl.className = 'text-[11px] font-bold text-center mt-1 text-slate-400';
+
+      try {
+        const res = await fetch(manifestPath + '?t=' + Date.now(), { cache: 'no-store' });
+        if (reqId !== manifestCheckSeq) return;
+        if (!res.ok) {
+          statusEl.innerText = t('manifestNotFound')(manifestPath, res.status);
+          statusEl.className = 'text-[11px] font-bold text-center mt-1 text-rose-400';
+          appendLog(`Manifest missing: ${manifestPath} (HTTP ${res.status})`, true);
+          return;
+        }
+
+        const data = await res.json();
+        const parts = (data.builds && data.builds[0] && data.builds[0].parts) ? data.builds[0].parts : [];
+        if (parts.length === 0) {
+          statusEl.innerText = t('manifestEmpty');
+          statusEl.className = 'text-[11px] font-bold text-center mt-1 text-rose-400';
+          return;
+        }
+
+        const missing = [];
+        for (const p of parts) {
+          const check = await fetch('./' + p.path.replace(/^\.?\//, ''), { method: 'HEAD', cache: 'no-store' });
+          if (reqId !== manifestCheckSeq) return;
+          if (!check.ok) missing.push(p.path);
+        }
+
+        if (missing.length === 0) {
+          statusEl.innerText = t('manifestReady')(parts.length);
+          statusEl.className = 'text-[11px] font-bold text-center mt-1 text-emerald-400';
+          appendLog(`Verified ${manifestPath}: all ${parts.length} binary part(s) available.`, true);
+        } else {
+          statusEl.innerText = t('manifestMissing')(missing.join(' , '));
+          statusEl.className = 'text-[11px] font-bold text-center mt-1 text-rose-400';
+          appendLog(`Missing firmware files on GitHub: ${missing.join(', ')}`, true);
+        }
+      } catch (err) {
+        if (reqId !== manifestCheckSeq) return;
+        statusEl.innerText = t('manifestCheckFallback');
+        statusEl.className = 'text-[11px] font-bold text-center mt-1 text-amber-400';
+      }
+    }
+
+    function copyChipIdBadge() {
+      const txt = (document.getElementById('chipIdBadge').innerText || '').trim();
+      if (!txt || txt === t('notSpecifiedInUrl')) return;
+      const btn = document.getElementById('copyChipBadgeBtn');
+      const done = () => {
+        btn.innerText = t('copiedBtn');
+        setTimeout(() => { btn.innerText = t('copyBtn'); }, 1300);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopyText(txt, done));
+      } else {
+        fallbackCopyText(txt, done);
+      }
+    }
+
+    function fallbackCopyText(text, cb) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); if (cb) cb(); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+
+    function updateModeTextsOnly() {
+      const isGw = (boardMode === 'gateway');
+      const flashBtn = document.getElementById('flashActivateBtn');
+      if (isGw) {
+        document.getElementById('flashStepTitle').innerText = t('flashStepTitleGw');
+        document.getElementById('flashStepDesc').innerHTML  = t('flashStepDescGw');
+        if (flashBtn) flashBtn.innerText = t('flashBtnGw');
+        document.getElementById('provStepTitle').innerText  = t('provStepTitleGw');
+        document.getElementById('provStepDesc').innerText   = t('provStepDescGw');
+        document.getElementById('sendConfigBtn').innerText  = t('sendBtnGw');
+      } else {
+        document.getElementById('flashStepTitle').innerText = t('flashStepTitleSensor');
+        document.getElementById('flashStepDesc').innerHTML  = t('flashStepDescSensor');
+        if (flashBtn) flashBtn.innerText = t('flashBtnSensor');
+        document.getElementById('provStepTitle').innerText  = t('provStepTitleSensor');
+        document.getElementById('provStepDesc').innerText   = t('provStepDescSensor');
+        document.getElementById('sendConfigBtn').innerText  = t('sendBtnSensor');
+      }
+    }
+
+    // ================= التبديل بين وضع شريحة الحساس ووضع بوابة LoRa Gateway =================
+    function selectBoardMode(mode) {
+      boardMode = (mode === 'gateway') ? 'gateway' : 'sensor';
+      const isGw = (boardMode === 'gateway');
+      const fw = BOARD_FIRMWARE[boardMode];
+
+      // 1. تنسيق بطاقتي الاختيار
+      const btnSensor = document.getElementById('btnModeSensor');
+      const btnGw     = document.getElementById('btnModeGateway');
+      btnSensor.className = isGw
+        ? 'mode-card text-right p-4 rounded-xl border-2 border-slate-700 bg-slate-900/60'
+        : 'mode-card mode-active-sensor text-right p-4 rounded-xl border-2 border-slate-700';
+      btnGw.className = isGw
+        ? 'mode-card mode-active-gateway text-right p-4 rounded-xl border-2 border-slate-700'
+        : 'mode-card text-right p-4 rounded-xl border-2 border-slate-700 bg-slate-900/60';
+
+      document.getElementById('badgeSensorActive').classList.toggle('hidden', isGw);
+      document.getElementById('badgeGatewayActive').classList.toggle('hidden', !isGw);
+
+      // 2. تحديث الشريط التعريفي
+      document.getElementById('sensorBannerContent').classList.toggle('hidden', isGw);
+      document.getElementById('gatewayBannerContent').classList.toggle('hidden', !isGw);
+
+      // 3. تحديث ملف manifest الخاص بزر الحرق (ESP Web Tools)
+      const flashEl = document.getElementById('espFlashButton');
+      if (flashEl) {
+        flashEl.setAttribute('manifest', fw.manifest);
+        flashEl.manifest = fw.manifest;
+      }
+      document.getElementById('activeManifestHint').innerText = `Manifest: ${fw.manifest} → ${fw.appBin}`;
+      updateModeTextsOnly();
+
+      // 4. إظهار/إخفاء الحقول الخاصة بالحساس فقط وتوسيع حقول الواي فاي للـ Gateway
+      document.getElementById('deviceIdFieldWrap').classList.toggle('hidden', isGw);
+      document.getElementById('bleToggleWrap').classList.toggle('hidden', isGw);
+      document.getElementById('sendOnlyIdBtn').classList.toggle('hidden', isGw);
+
+      document.getElementById('ssidFieldWrap').className  = isGw ? 'md:col-span-6' : 'md:col-span-4';
+      document.getElementById('passFieldWrap').className  = isGw ? 'md:col-span-6' : 'md:col-span-4';
+      document.getElementById('submitBtnsWrap').className = isGw ? 'md:col-span-12 flex flex-wrap gap-2' : 'md:col-span-7 flex flex-wrap gap-2';
+
+      // 5. تبديل شريط الأوامر السريعة
+      document.getElementById('sensorQuickCmds').classList.toggle('hidden', isGw);
+      document.getElementById('gatewayQuickCmds').classList.toggle('hidden', !isGw);
+
+      document.getElementById('actionStatusMsg').classList.add('hidden');
+      appendLog(`Switched portal mode to: ${fw.label} (${fw.manifest} -> ${fw.appBin})`, true);
+      verifyManifestAssets(fw.manifest);
+    }
+
+    function initFromUrlParams() {
+      const params  = new URLSearchParams(window.location.search);
+      urlDevIdParam = (params.get('device_id') || params.get('chip_id') || '').trim().toUpperCase();
+      urlUserParam  = (params.get('user') || '').trim();
+      const mode    = (params.get('mode') || '').trim().toLowerCase();
+      const urlLang = (params.get('lang') || '').trim().toLowerCase();
+
+      if (urlLang === 'en' || urlLang === 'ar') {
+        currentLang = urlLang;
+        localStorage.setItem('ndvi_portal_lang', currentLang);
+      }
+
+      if (urlUserParam) {
+        document.getElementById('userNameDisplay').innerText = urlUserParam;
+      }
+
+      if (urlDevIdParam) {
+        document.getElementById('chipIdBadge').innerText = urlDevIdParam;
+        document.getElementById('copyChipBadgeBtn').classList.remove('hidden');
+        const input = document.getElementById('deviceIdInput');
+        input.value = urlDevIdParam;
+        input.readOnly = true;
+        input.classList.add('opacity-75');
+        document.getElementById('unlockChipBtn').classList.remove('hidden');
+        appendLog(`Loaded Device_ID from your account URL: ${urlDevIdParam}`, true);
+      }
+
+      // تحرير منفذ USB تلقائياً قبل الحرق إذا كان مفتوحاً في الخطوة 2
+      const flashBtn = document.getElementById('flashActivateBtn');
+      if (flashBtn) {
+        flashBtn.addEventListener('pointerdown', () => {
+          if (serialPort) {
+            appendLog('Releasing active USB Serial port before flashing...', true);
+            disconnectSerialPort();
+          }
+        });
+      }
+
+      // اكتشاف فصل كابل USB فجأة وتحديث حالة الأزرار
+      if ('serial' in navigator) {
+        navigator.serial.addEventListener('disconnect', (ev) => {
+          if (serialPort && ev.target === serialPort) {
+            appendLog('USB cable disconnected.', true);
+            disconnectSerialPort();
+          }
+        });
+      }
+
+      applyLanguage();
+
+      if (mode === 'gateway') {
+        selectBoardMode('gateway');
+      } else {
+        verifyManifestAssets(BOARD_FIRMWARE.sensor.manifest);
+      }
+    }
+
+    async function connectSerialPort() {
+      if (!('serial' in navigator)) {
+        showStatus(t('unsupportedMsg'), false);
+        return;
+      }
+      if (serialPort) {
+        showStatus(t('alreadyConnected'), true);
+        return;
+      }
+
+      try {
+        serialPort = await navigator.serial.requestPort();
+        await serialPort.open({ baudRate: 115200 });
+
+        serialWriter = serialPort.writable.getWriter();
+        serialReader = serialPort.readable.getReader();
+        readLoopActive = true;
+
+        document.getElementById('connectSerialBtn').innerText = t('connectedBtn');
+        document.getElementById('connectSerialBtn').className = 'px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-extrabold shadow';
+        document.getElementById('disconnectSerialBtn').classList.remove('hidden');
+
+        showStatus(t('connectedOk'), true);
+        appendLog('Connected to ESP32 at 115200 baud.', true);
+
+        readSerialLoop();
+        setTimeout(() => sendRawCommand('PING'), 400);
+      } catch (err) {
+        showStatus(t('usbOpenErr')(err.message || err), false);
+      }
+    }
+
+    async function readSerialLoop() {
+      let buffer = '';
+      try {
+        while (readLoopActive && serialReader) {
+          const { value, done } = await serialReader.read();
+          if (done) break;
+          if (value) {
+            buffer += textDecoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || '';
+            lines.forEach(line => {
+              if (line.trim()) appendLog(line, false);
+            });
+          }
+        }
+      } catch (err) {
+        if (readLoopActive) appendLog('Serial read stopped: ' + (err.message || err), true);
+      }
+    }
+
+    async function disconnectSerialPort() {
+      readLoopActive = false;
+      try { if (serialReader) { await serialReader.cancel(); serialReader.releaseLock(); } } catch (_) {}
+      try { if (serialWriter) { serialWriter.releaseLock(); } } catch (_) {}
+      try { if (serialPort) { await serialPort.close(); } } catch (_) {}
+      serialReader = null;
+      serialWriter = null;
+      serialPort = null;
+
+      document.getElementById('connectSerialBtn').innerText = t('connectBtn');
+      document.getElementById('connectSerialBtn').className = 'px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold transition shadow';
+      document.getElementById('disconnectSerialBtn').classList.add('hidden');
+      appendLog('USB Serial disconnected.', true);
+    }
+
+    async function writeSerialLine(text) {
+      if (!serialWriter) {
+        await connectSerialPort();
+        if (!serialWriter) return false;
+      }
+      await serialWriter.write(textEncoder.encode(text + '\n'));
+      return true;
+    }
+
+    async function sendRawCommand(cmd) {
+      try {
+        const ok = await writeSerialLine(cmd);
+        if (ok) appendLog(`>>> ${cmd}`, true);
+      } catch (err) {
+        showStatus(t('sendErr')(err.message || err), false);
+      }
+    }
+
+    async function sendGatewayCalibTest() {
+      const defChip = document.getElementById('deviceIdInput').value.trim().toUpperCase() || 'CHIP_01';
+      const chip = prompt(t('gwCalibPrompt'), defChip);
+      if (!chip || !chip.trim()) return;
+      const cleanChip = chip.trim().toUpperCase();
+      await sendRawCommand(`CALIB:${cleanChip}`);
+      showStatus(t('gwCalibSent')(cleanChip), true);
+    }
+
+    async function sendOnlyDeviceId() {
+      const devId = document.getElementById('deviceIdInput').value.trim().toUpperCase();
+      if (!devId) {
+        showStatus(t('enterDevIdFirst'), false);
+        return;
+      }
+      try {
+        const ok = await writeSerialLine(`SET_ID:${devId}`);
+        if (ok) {
+          appendLog(`>>> SET_ID:${devId}`, true);
+          showStatus(t('onlyIdSent')(devId), true);
+        }
+      } catch (err) {
+        showStatus(t('onlyIdErr')(err.message || err), false);
+      }
+    }
+
+    async function sendProvisioningConfig() {
+      const ssid = document.getElementById('wifiSsidInput').value.trim();
+      const pass = document.getElementById('wifiPassInput').value;
+
+      if (boardMode === 'gateway') {
+        if (!ssid) {
+          showStatus(t('enterGwSsid'), false);
+          return;
+        }
+        const gwPayload = { wifi_ssid: ssid, wifi_pass: pass };
+        try {
+          const ok = await writeSerialLine(JSON.stringify(gwPayload));
+          if (ok) {
+            appendLog(`>>> Sent Gateway WiFi JSON (SSID=${ssid})`, true);
+            showStatus(t('gwWifiSent'), true);
+          }
+        } catch (err) {
+          showStatus(t('gwWifiErr')(err.message || err), false);
+        }
+        return;
+      }
+
+      // وضع شريحة الحساس (Sensor Node)
+      const devId   = document.getElementById('deviceIdInput').value.trim().toUpperCase();
+      const bleOnly = document.getElementById('bleModeToggle').checked;
+
+      if (!devId) {
+        showStatus(t('enterDevIdFirst'), false);
+        return;
+      }
+      if (!bleOnly && !ssid) {
+        showStatus(t('enterSsidOrBle'), false);
+        return;
+      }
+
+      const payload = {
+        device_id: devId,
+        ble_enabled: bleOnly
+      };
+      if (ssid) {
+        payload.wifi_ssid = ssid;
+        payload.wifi_pass = pass;
+      }
+
+      try {
+        const ok = await writeSerialLine(JSON.stringify(payload));
+        if (ok) {
+          appendLog(`>>> Sent Sensor Provisioning JSON (Device_ID=${devId}, SSID=${ssid || 'UNCHANGED'}, BLE=${bleOnly})`, true);
+          showStatus(t('sensorCfgSent')(devId), true);
+        }
+      } catch (err) {
+        showStatus(t('sensorCfgErr')(err.message || err), false);
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', initFromUrlParams);
+  </script>
+</body>
+</html>
