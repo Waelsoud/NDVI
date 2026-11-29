@@ -1,0 +1,28 @@
+{
+  "name": "Nile Hub Green - Sensor Node (AS7341 • MLX90614 • BME280)",
+  "version": "1.0.0",
+  "new_install_prompt_erase": false,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "NDVI.ino.bootloader.bin",
+          "offset": 4096
+        },
+        {
+          "path": "NDVI.ino.partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "NDVI.ino.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}
